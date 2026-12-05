@@ -315,19 +315,18 @@
                 <div class="setting-group">
                     <label for="bitrate">Битрейт</label>
                     <select id="bitrate">
-                        <option value="64000">64 kbps</option>
-                        <option value="128000" selected>128 kbps</option>
-                        <option value="192000">192 kbps</option>
-                        <option value="256000">256 kbps</option>
-                        <option value="320000">320 kbps</option>
+                        <option value="128">128 kbps</option>
+                        <option value="192">192 kbps</option>
+                        <option value="256">256 kbps</option>
+                        <option value="320" selected>320 kbps (максимум)</option>
                     </select>
                 </div>
                 <div class="setting-group">
                     <label for="format">Формат</label>
                     <select id="format">
-                        <option value="audio/webm" selected>WebM (Opus)</option>
-                        <option value="audio/webm;codecs=opus">WebM (Opus, alt)</option>
-                        <option value="audio/mp4">MP4 (AAC)</option>
+                        <option value="mp3" selected>MP3 (320 kbps)</option>
+                        <option value="webm">WebM (Opus)</option>
+                        <option value="mp4">MP4 (AAC)</option>
                     </select>
                 </div>
             </div>
@@ -355,6 +354,9 @@
         </footer>
     </div>
 
+    <!-- Подключаем библиотеку LameJS для MP3 -->
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    
     <script>
         let mediaRecorder = null;
         let audioChunks = [];
@@ -364,6 +366,9 @@
         let startTime = null;
         let timerInterval = null;
         let recordings = [];
+        let mp3Encoder = null;
+        let mp3Data = [];
+        let scriptProcessor = null;
         
         const canvas = document.getElementById('waveform');
         const ctx = canvas.getContext('2d');
@@ -429,27 +434,66 @@
                 analyser.fftSize = 2048;
                 source.connect(analyser);
                 
+                const format = document.getElementById('format').value;
                 const bitrate = parseInt(document.getElementById('bitrate').value);
-                const mimeType = document.getElementById('format').value;
                 
-                let options = { mimeType };
-                if (MediaRecorder.isTypeSupported(mimeType)) {
-                    options.audioBitsPerSecond = bitrate;
+                if (format === 'mp3') {
+                    // MP3 через LameJS
+                    const sampleRate = audioContext.sampleRate;
+                    const channels = 2; // Стерео
+                    mp3Encoder = new lamejs.Mp3Encoder(channels, sampleRate, bitrate);
+                    mp3Data = [];
+                    
+                    // Создаём ScriptProcessor для захвата PCM данных
+                    scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+                    source.connect(scriptProcessor);
+                    scriptProcessor.connect(audioContext.destination);
+                    
+                    scriptProcessor.onaudioprocess = function(e) {
+                        const input = e.inputBuffer.getChannelData(0);
+                        const left = new Int16Array(input.length);
+                        const right = new Int16Array(input.length);
+                        
+                        // Конвертируем float32 в int16
+                        for (let i = 0; i < input.length; i++) {
+                            const s = Math.max(-1, Math.min(1, input[i]));
+                            left[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                            right[i] = left[i]; // Дублируем для стерео
+                        }
+                        
+                        // Кодируем в MP3
+                        const mp3buf = mp3Encoder.encodeBuffer(left, right);
+                        if (mp3buf.length > 0) {
+                            mp3Data.push(mp3buf);
+                        }
+                    };
+                } else {
+                    // WebM или MP4 через MediaRecorder
+                    const mimeType = format === 'webm' ? 'audio/webm' : 'audio/mp4';
+                    let options = { mimeType };
+                    if (MediaRecorder.isTypeSupported(mimeType)) {
+                        options.audioBitsPerSecond = bitrate * 1000;
+                    }
+                    
+                    mediaRecorder = new MediaRecorder(stream, options);
+                    audioChunks = [];
+                    
+                    mediaRecorder.ondataavailable = (e) => { 
+                        if (e.data.size > 0) audioChunks.push(e.data); 
+                    };
+                    
+                    mediaRecorder.onstop = () => saveRecording(format);
+                    mediaRecorder.start(1000);
                 }
                 
-                mediaRecorder = new MediaRecorder(stream, options);
-                audioChunks = [];
-                
-                mediaRecorder.ondataavailable = (e) => { 
-                    if (e.data.size > 0) audioChunks.push(e.data); 
-                };
-                
-                mediaRecorder.onstop = saveRecording;
                 audioTracks[0].onended = () => { 
-                    if (mediaRecorder.state !== 'inactive') stopRecording(); 
+                    if (format === 'mp3') {
+                        stopRecordingMP3();
+                    } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                        stopRecording();
+                    }
                 };
                 
-                mediaRecorder.start(1000);
                 startTime = Date.now();
                 
                 document.getElementById('startBtn').disabled = true;
@@ -477,19 +521,42 @@
             }
         }
         
-        async function saveRecording() {
+        function stopRecordingMP3() {
+            if (scriptProcessor) {
+                scriptProcessor.disconnect();
+                scriptProcessor = null;
+            }
+            
+            // Финализируем MP3
+            const mp3buf = mp3Encoder.flush();
+            if (mp3buf.length > 0) {
+                mp3Data.push(mp3buf);
+            }
+            
+            saveRecording('mp3');
+        }
+        
+        function saveRecording(format) {
             clearInterval(timerInterval);
             cancelAnimationFrame(animationId);
             if (audioContext) audioContext.close();
             
-            const mimeType = document.getElementById('format').value;
-            const ext = mimeType.includes('mp4') ? 'm4a' : 'webm';
-            const blob = new Blob(audioChunks, { type: mimeType });
-            const filename = `recording_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.${ext}`;
+            let blob, filename, ext;
+            
+            if (format === 'mp3') {
+                blob = new Blob(mp3Data, { type: 'audio/mp3' });
+                ext = 'mp3';
+            } else {
+                const mimeType = format === 'webm' ? 'audio/webm' : 'audio/mp4';
+                blob = new Blob(audioChunks, { type: mimeType });
+                ext = format === 'webm' ? 'webm' : 'm4a';
+            }
+            
+            filename = `recording_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.${ext}`;
             const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
             const dateStr = new Date().toLocaleString('ru-RU');
             
-            // Пытаемся использовать File System Access API (выбор папки)
+            // Пытаемся использовать File System Access API
             let saved = false;
             if ('showSaveFilePicker' in window) {
                 try {
@@ -497,7 +564,7 @@
                         suggestedName: filename,
                         types: [{
                             description: 'Аудиофайл',
-                            accept: { [mimeType]: [`.${ext}`] }
+                            accept: { [blob.type]: [`.${ext}`] }
                         }]
                     });
                     const writable = await handle.createWritable();
@@ -506,7 +573,6 @@
                     saved = true;
                 } catch (err) {
                     if (err.name === 'AbortError') {
-                        // Пользователь отменил выбор — ничего не делаем
                         document.getElementById('startBtn').disabled = false;
                         document.getElementById('stopBtn').disabled = true;
                         document.getElementById('status').className = 'status';
@@ -515,12 +581,9 @@
                         ctx.fillRect(0, 0, canvas.width, canvas.height);
                         return;
                     }
-                    // Fallback на обычное скачивание
-                    console.warn('showSaveFilePicker failed, falling back', err);
                 }
             }
             
-            // Fallback: обычное скачивание
             if (!saved) {
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -532,7 +595,7 @@
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
             }
             
-            recordings.unshift({ filename, blob, mimeType, ext, sizeMB, dateStr });
+            recordings.unshift({ filename, blob, ext, sizeMB, dateStr });
             renderRecordings();
             
             document.getElementById('startBtn').disabled = false;
@@ -586,7 +649,7 @@
                         suggestedName: rec.filename,
                         types: [{
                             description: 'Аудиофайл',
-                            accept: { [rec.mimeType]: [`.${rec.ext}`] }
+                            accept: { [rec.blob.type]: [`.${rec.ext}`] }
                         }]
                     });
                     const writable = await handle.createWritable();
@@ -620,7 +683,14 @@
         }
         
         document.getElementById('startBtn').onclick = startRecording;
-        document.getElementById('stopBtn').onclick = stopRecording;
+        document.getElementById('stopBtn').onclick = () => {
+            const format = document.getElementById('format').value;
+            if (format === 'mp3') {
+                stopRecordingMP3();
+            } else {
+                stopRecording();
+            }
+        };
     </script>
 </body>
 </html>
