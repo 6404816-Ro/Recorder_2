@@ -324,7 +324,7 @@
                 <div class="setting-group">
                     <label for="format">Формат</label>
                     <select id="format">
-                        <option value="mp3" selected>MP3 (320 kbps)</option>
+                        <option value="mp3" selected>MP3 (LameJS)</option>
                         <option value="webm">WebM (Opus)</option>
                         <option value="mp4">MP4 (AAC)</option>
                     </select>
@@ -354,7 +354,6 @@
         </footer>
     </div>
 
-    <!-- Подключаем библиотеку LameJS для MP3 -->
     <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
     
     <script>
@@ -369,6 +368,7 @@
         let mp3Encoder = null;
         let mp3Data = [];
         let scriptProcessor = null;
+        let currentFormat = 'webm';
         
         const canvas = document.getElementById('waveform');
         const ctx = canvas.getContext('2d');
@@ -434,17 +434,15 @@
                 analyser.fftSize = 2048;
                 source.connect(analyser);
                 
-                const format = document.getElementById('format').value;
+                currentFormat = document.getElementById('format').value;
                 const bitrate = parseInt(document.getElementById('bitrate').value);
                 
-                if (format === 'mp3') {
-                    // MP3 через LameJS
+                if (currentFormat === 'mp3') {
                     const sampleRate = audioContext.sampleRate;
-                    const channels = 2; // Стерео
+                    const channels = 2;
                     mp3Encoder = new lamejs.Mp3Encoder(channels, sampleRate, bitrate);
                     mp3Data = [];
                     
-                    // Создаём ScriptProcessor для захвата PCM данных
                     scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
                     source.connect(scriptProcessor);
                     scriptProcessor.connect(audioContext.destination);
@@ -454,22 +452,19 @@
                         const left = new Int16Array(input.length);
                         const right = new Int16Array(input.length);
                         
-                        // Конвертируем float32 в int16
                         for (let i = 0; i < input.length; i++) {
                             const s = Math.max(-1, Math.min(1, input[i]));
                             left[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-                            right[i] = left[i]; // Дублируем для стерео
+                            right[i] = left[i];
                         }
                         
-                        // Кодируем в MP3
                         const mp3buf = mp3Encoder.encodeBuffer(left, right);
                         if (mp3buf.length > 0) {
                             mp3Data.push(mp3buf);
                         }
                     };
                 } else {
-                    // WebM или MP4 через MediaRecorder
-                    const mimeType = format === 'webm' ? 'audio/webm' : 'audio/mp4';
+                    const mimeType = currentFormat === 'webm' ? 'audio/webm' : 'audio/mp4';
                     let options = { mimeType };
                     if (MediaRecorder.isTypeSupported(mimeType)) {
                         options.audioBitsPerSecond = bitrate * 1000;
@@ -482,12 +477,12 @@
                         if (e.data.size > 0) audioChunks.push(e.data); 
                     };
                     
-                    mediaRecorder.onstop = () => saveRecording(format);
+                    mediaRecorder.onstop = () => saveRecording();
                     mediaRecorder.start(1000);
                 }
                 
                 audioTracks[0].onended = () => { 
-                    if (format === 'mp3') {
+                    if (currentFormat === 'mp3') {
                         stopRecordingMP3();
                     } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
                         stopRecording();
@@ -527,36 +522,34 @@
                 scriptProcessor = null;
             }
             
-            // Финализируем MP3
             const mp3buf = mp3Encoder.flush();
             if (mp3buf.length > 0) {
                 mp3Data.push(mp3buf);
             }
             
-            saveRecording('mp3');
+            saveRecording();
         }
         
-        function saveRecording(format) {
+        async function saveRecording() {
             clearInterval(timerInterval);
             cancelAnimationFrame(animationId);
             if (audioContext) audioContext.close();
             
             let blob, filename, ext;
             
-            if (format === 'mp3') {
+            if (currentFormat === 'mp3') {
                 blob = new Blob(mp3Data, { type: 'audio/mp3' });
                 ext = 'mp3';
             } else {
-                const mimeType = format === 'webm' ? 'audio/webm' : 'audio/mp4';
+                const mimeType = currentFormat === 'webm' ? 'audio/webm' : 'audio/mp4';
                 blob = new Blob(audioChunks, { type: mimeType });
-                ext = format === 'webm' ? 'webm' : 'm4a';
+                ext = currentFormat === 'webm' ? 'webm' : 'm4a';
             }
             
             filename = `recording_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.${ext}`;
             const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
             const dateStr = new Date().toLocaleString('ru-RU');
             
-            // Пытаемся использовать File System Access API
             let saved = false;
             if ('showSaveFilePicker' in window) {
                 try {
@@ -684,8 +677,7 @@
         
         document.getElementById('startBtn').onclick = startRecording;
         document.getElementById('stopBtn').onclick = () => {
-            const format = document.getElementById('format').value;
-            if (format === 'mp3') {
+            if (currentFormat === 'mp3') {
                 stopRecordingMP3();
             } else {
                 stopRecording();
