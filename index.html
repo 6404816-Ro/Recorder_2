@@ -48,7 +48,13 @@ audio{width:100%;height:32px;margin-bottom:10px}
 .empty{text-align:center;padding:36px;color:#999;font-size:14px}
 .transcribe-box{margin-top:12px;padding:12px;background:#f9f9f9;border:1px dashed #ccc;border-radius:4px;font-size:14px;line-height:1.6;white-space:pre-wrap;display:none;max-height:400px;overflow-y:auto}
 .transcribe-box.active{display:block}
-.model-info{font-size:11px;color:#999;margin-top:4px}
+.upload-area{border:2px dashed #ccc;border-radius:8px;padding:40px 20px;text-align:center;cursor:pointer;transition:border-color .2s}
+.upload-area:hover{border-color:#000}
+.upload-area.dragover{border-color:#000;background:#f9f9f9}
+.upload-icon{font-size:48px;margin-bottom:12px}
+.upload-text{font-size:14px;color:#666;margin-bottom:8px}
+.upload-hint{font-size:12px;color:#999}
+input[type="file"]{display:none}
 footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
 </style>
 </head>
@@ -94,10 +100,20 @@ footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
   </div>
 
   <div class="panel">
+    <h2 style="font-size:16px;font-weight:600;margin-bottom:16px">Загрузить аудиофайл</h2>
+    <div class="upload-area" id="uploadArea">
+      <div class="upload-icon">📁</div>
+      <div class="upload-text">Перетащите файл сюда или нажмите для выбора</div>
+      <div class="upload-hint">Поддерживаются: MP3, WAV, WebM, M4A, OGG · Максимум 100 МБ</div>
+    </div>
+    <input type="file" id="fileInput" accept="audio/*,.mp3,.wav,.webm,.m4a,.ogg">
+  </div>
+
+  <div class="panel">
     <div class="rh"><h2>Записи</h2><span class="count" id="count">0 файлов</span></div>
     <div id="list"><div class="empty">Пока ничего нет</div></div>
   </div>
-  <footer>Работает в Chrome/Edge. Расшифровка происходит локально через Whisper.</footer>
+  <footer>Работает в Chrome/Edge. Расшифровка происходит локально через Whisper Small.</footer>
 </div>
 
 <script type="module">
@@ -107,13 +123,14 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 
 const $ = id => document.getElementById(id);
+const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 МБ
 
 let ac=null, srcNode=null, analyser=null, processor=null, sink=null;
 let stream=null, track=null, recorder=null, recChunks=[];
 let mode='wav', ch=2, sr=48000;
 let floatChunks=[], floatFrames=0;
 let raf=null, t0=0, tick=null, recs=[], busy=false;
-let transcribers = {}; // Кэш моделей по имени
+let transcriber = null;
 
 const canvas=$('waveform'), ctx=canvas.getContext('2d');
 function resize(){canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight}
@@ -222,9 +239,44 @@ function cleanup(){
   ctx.fillStyle='#fafafa'; ctx.fillRect(0,0,canvas.width,canvas.height);
 }
 
-// === ФУНКЦИЯ РАСШИФРОВКИ С ВЫБОРОМ МОДЕЛИ ===
-async function transcribe(index, modelName){
-  console.log('Начало расшифровки, индекс:', index, 'модель:', modelName);
+// === ЗАГРУЗКА ФАЙЛА ===
+const uploadArea = $('uploadArea');
+const fileInput = $('fileInput');
+
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+uploadArea.addEventListener('drop', (e) => {
+  e.preventDefault();
+  uploadArea.classList.remove('dragover');
+  if(e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', (e) => {
+  if(e.target.files.length) handleFile(e.target.files[0]);
+});
+
+function handleFile(file){
+  if(file.size > MAX_FILE_SIZE){
+    alert(`❌ Файл слишком большой (${(file.size/1048576).toFixed(1)} МБ). Максимум: 100 МБ`);
+    return;
+  }
+  
+  const ext = file.name.split('.').pop().toLowerCase();
+  const blob = file;
+  const name = file.name;
+  const size = (blob.size/1048576).toFixed(2);
+  const date = new Date().toLocaleString('ru-RU');
+  
+  recs.unshift({
+    name, blob, ext, url:URL.createObjectURL(blob),
+    size, date, dur:'—', info:`Загружено · ${ext.toUpperCase()}`, text:''
+  });
+  render();
+}
+
+// === РАСШИФРОВКА ===
+async function transcribe(index){
+  console.log('Начало расшифровки, индекс:', index);
   const r = recs[index];
   if(!r){ console.error('Запись не найдена'); return; }
   
@@ -238,18 +290,10 @@ async function transcribe(index, modelName){
     return;
   }
   
-  const modelSizes = {
-    'Xenova/whisper-tiny': {size: '~50 МБ', speed: 'быстро', accuracy: 'низкая'},
-    'Xenova/whisper-base': {size: '~150 МБ', speed: 'средне', accuracy: 'средняя'},
-    'Xenova/whisper-small': {size: '~500 МБ', speed: 'медленно', accuracy: 'высокая'}
-  };
-  
-  const modelInfo = modelSizes[modelName] || {size: '?', speed: '?', accuracy: '?'};
-  
   try {
-    if (!transcribers[modelName]) {
-      box.textContent = `⏳ Загружаю модель ${modelName.split('/')[1]} (${modelInfo.size})...`;
-      transcribers[modelName] = await pipeline('automatic-speech-recognition', modelName, {
+    if (!transcriber) {
+      box.textContent = '⏳ Загружаю модель Whisper Small (~500 МБ, при первом запуске)...';
+      transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-small', {
         quantized: true,
         progress_callback: (progress) => {
           if(progress.status === 'progress' && progress.progress){
@@ -276,7 +320,7 @@ async function transcribe(index, modelName){
     
     box.textContent = '🎧 Расшифровка речи (это может занять время)...';
     
-    const result = await transcribers[modelName](audioData, {
+    const result = await transcriber(audioData, {
       language: 'russian',
       task: 'transcribe',
       chunk_length_s: 30,
@@ -285,11 +329,27 @@ async function transcribe(index, modelName){
     
     r.text = result.text || '(Речь не обнаружена)';
     box.textContent = r.text;
+    render(); // Перерисовываем, чтобы появилась кнопка "Скачать текст"
     console.log('Расшифровка готова:', r.text);
   } catch (err) {
     console.error('Ошибка расшифровки:', err);
     box.textContent = '❌ Ошибка: ' + err.message;
   }
+}
+
+function downloadText(index){
+  const r = recs[index];
+  if(!r.text){ alert('Сначала расшифруйте аудио'); return; }
+  
+  const textBlob = new Blob([r.text], {type: 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(textBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = r.name.replace(/\.[^.]+$/, '') + '.txt';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function saveAs(i){
@@ -313,10 +373,9 @@ function render(){
       <div class="meta">${r.dur} · ${r.size} MB · ${r.info}</div>
       <audio controls preload="metadata" src="${r.url}"></audio>
       <div class="acts">
-        <button class="btn-small" onclick="window.transcribe(${i}, 'Xenova/whisper-tiny')">📝 Tiny (быстро)</button>
-        <button class="btn-small primary" onclick="window.transcribe(${i}, 'Xenova/whisper-base')">📝 Base (точно)</button>
-        <button class="btn-small" onclick="window.transcribe(${i}, 'Xenova/whisper-small')">📝 Small (очень точно)</button>
-        <button class="btn-small" onclick="window.saveAs(${i})">💾 Скачать</button>
+        <button class="btn-small primary" onclick="window.transcribe(${i})">📝 Расшифровать</button>
+        ${r.text ? `<button class="btn-small" onclick="window.downloadText(${i})">💾 Скачать текст</button>` : ''}
+        <button class="btn-small" onclick="window.saveAs(${i})">💾 Скачать аудио</button>
         <button class="btn-small" onclick="window.del(${i})">🗑 Удалить</button>
       </div>
       <div class="transcribe-box" id="text-${i}">${r.text || ''}</div>
@@ -324,6 +383,7 @@ function render(){
 }
 
 window.transcribe = transcribe;
+window.downloadText = downloadText;
 window.saveAs = saveAs;
 window.del = del;
 
