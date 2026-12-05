@@ -1,688 +1,452 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Audio Recorder</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background: #ffffff;
-            color: #000000;
-            min-height: 100vh;
-            padding: 40px 20px;
-            line-height: 1.5;
-        }
-        
-        .container { max-width: 720px; margin: 0 auto; }
-        
-        header {
-            border-bottom: 1px solid #000;
-            padding-bottom: 20px;
-            margin-bottom: 40px;
-        }
-        
-        h1 {
-            font-size: 28px;
-            font-weight: 600;
-            letter-spacing: -0.5px;
-        }
-        
-        .subtitle {
-            color: #666;
-            font-size: 14px;
-            margin-top: 6px;
-        }
-        
-        .panel {
-            background: #fff;
-            border: 1px solid #e0e0e0;
-            border-radius: 8px;
-            padding: 32px;
-            margin-bottom: 24px;
-        }
-        
-        .timer {
-            font-size: 64px;
-            font-weight: 300;
-            text-align: center;
-            color: #000;
-            margin: 24px 0;
-            font-family: 'Courier New', monospace;
-            letter-spacing: 2px;
-        }
-        
-        .waveform {
-            width: 100%;
-            height: 100px;
-            background: #fafafa;
-            border: 1px solid #e0e0e0;
-            border-radius: 4px;
-            margin-bottom: 24px;
-        }
-        
-        .settings {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 16px;
-            margin-bottom: 24px;
-        }
-        
-        .setting-group label {
-            display: block;
-            font-size: 12px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            color: #666;
-            margin-bottom: 6px;
-            font-weight: 500;
-        }
-        
-        select {
-            width: 100%;
-            padding: 10px 12px;
-            border: 1px solid #000;
-            border-radius: 4px;
-            background: #fff;
-            font-size: 14px;
-            cursor: pointer;
-            appearance: none;
-            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
-            background-repeat: no-repeat;
-            background-position: right 12px center;
-            padding-right: 36px;
-        }
-        
-        select:focus {
-            outline: none;
-            border-color: #000;
-            box-shadow: 0 0 0 2px rgba(0,0,0,0.1);
-        }
-        
-        .controls {
-            display: flex;
-            gap: 12px;
-            margin-bottom: 20px;
-        }
-        
-        button {
-            flex: 1;
-            padding: 14px 24px;
-            font-size: 14px;
-            border: 1px solid #000;
-            border-radius: 4px;
-            cursor: pointer;
-            font-weight: 500;
-            letter-spacing: 0.5px;
-            transition: all 0.15s ease;
-            font-family: inherit;
-        }
-        
-        .btn-start {
-            background: #000;
-            color: #fff;
-        }
-        
-        .btn-start:hover:not(:disabled) {
-            background: #fff;
-            color: #000;
-        }
-        
-        .btn-stop {
-            background: #fff;
-            color: #000;
-        }
-        
-        .btn-stop:hover:not(:disabled) {
-            background: #000;
-            color: #fff;
-        }
-        
-        button:disabled {
-            opacity: 0.3;
-            cursor: not-allowed;
-        }
-        
-        .status {
-            padding: 12px 16px;
-            border-radius: 4px;
-            text-align: center;
-            font-size: 13px;
-            background: #fafafa;
-            color: #666;
-            border: 1px solid #e0e0e0;
-        }
-        
-        .status.recording {
-            background: #000;
-            color: #fff;
-            border-color: #000;
-        }
-        
-        .recording-dot {
-            display: inline-block;
-            width: 8px;
-            height: 8px;
-            background: #fff;
-            border-radius: 50%;
-            margin-right: 8px;
-            animation: pulse 1.5s infinite;
-        }
-        
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.3; }
-        }
-        
-        .info {
-            padding: 12px 16px;
-            background: #fafafa;
-            border-left: 2px solid #000;
-            border-radius: 2px;
-            margin-bottom: 24px;
-            font-size: 13px;
-            color: #444;
-        }
-        
-        .recordings-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 16px;
-            padding-bottom: 12px;
-            border-bottom: 1px solid #e0e0e0;
-        }
-        
-        .recordings-header h2 {
-            font-size: 16px;
-            font-weight: 600;
-        }
-        
-        .recordings-count {
-            font-size: 12px;
-            color: #666;
-        }
-        
-        .recording-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 16px;
-            border: 1px solid #e0e0e0;
-            border-radius: 4px;
-            margin-bottom: 8px;
-            transition: border-color 0.15s;
-        }
-        
-        .recording-item:hover {
-            border-color: #000;
-        }
-        
-        .recording-info {
-            flex: 1;
-            min-width: 0;
-        }
-        
-        .recording-name {
-            font-weight: 500;
-            font-size: 14px;
-            margin-bottom: 4px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        
-        .recording-meta {
-            font-size: 12px;
-            color: #666;
-        }
-        
-        .recording-actions {
-            display: flex;
-            gap: 8px;
-            margin-left: 16px;
-        }
-        
-        .btn-small {
-            flex: none;
-            padding: 8px 16px;
-            font-size: 12px;
-            border: 1px solid #000;
-            background: #fff;
-            color: #000;
-            border-radius: 4px;
-            cursor: pointer;
-            transition: all 0.15s;
-            font-weight: 500;
-        }
-        
-        .btn-small:hover {
-            background: #000;
-            color: #fff;
-        }
-        
-        .btn-small.primary {
-            background: #000;
-            color: #fff;
-        }
-        
-        .btn-small.primary:hover {
-            background: #fff;
-            color: #000;
-        }
-        
-        .empty {
-            text-align: center;
-            padding: 40px 20px;
-            color: #999;
-            font-size: 14px;
-        }
-        
-        footer {
-            text-align: center;
-            margin-top: 40px;
-            font-size: 12px;
-            color: #999;
-        }
-        
-        @media (max-width: 600px) {
-            .settings { grid-template-columns: 1fr; }
-            .timer { font-size: 48px; }
-            .recording-item { flex-direction: column; align-items: flex-start; gap: 12px; }
-            .recording-actions { margin-left: 0; width: 100%; }
-            .recording-actions button { flex: 1; }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Recorder</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fff;color:#000;padding:40px 20px;line-height:1.5}
+.container{max-width:720px;margin:0 auto}
+header{border-bottom:1px solid #000;padding-bottom:20px;margin-bottom:32px}
+h1{font-size:28px;font-weight:600;letter-spacing:-.5px}
+.subtitle{color:#666;font-size:14px;margin-top:6px}
+.panel{border:1px solid #e0e0e0;border-radius:8px;padding:28px;margin-bottom:24px}
+.timer{font-size:60px;font-weight:300;text-align:center;font-family:'Courier New',monospace;letter-spacing:2px;margin:16px 0}
+.waveform{width:100%;height:140px;background:#fafafa;border:1px solid #e0e0e0;border-radius:4px;margin-bottom:20px;overflow:hidden}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#666;margin-bottom:6px;font-weight:500}
+select{width:100%;padding:10px 12px;border:1px solid #000;border-radius:4px;background:#fff;font-size:14px;cursor:pointer;font-family:inherit}
+.controls{display:flex;gap:12px;margin-bottom:16px}
+button{flex:1;padding:14px 20px;font-size:14px;border:1px solid #000;border-radius:4px;cursor:pointer;font-weight:500;transition:.15s;font-family:inherit}
+.btn-start{background:#ed4c4c;color:#fff}
+.btn-start:hover:not(:disabled){background:#fff;color:#000}
+.btn-stop{background:#fff;color:#000}
+.btn-stop:hover:not(:disabled){background:#000;color:#fff}
+button:disabled{opacity:.3;cursor:not-allowed}
+.status{padding:12px;border-radius:4px;text-align:center;font-size:13px;background:#fafafa;color:#666;border:1px solid #e0e0e0}
+.status.recording{background:#000;color:#fff;border-color:#000}
+.status.processing{background:#000;color:#fff;border-color:#000}
+.dot{display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;margin-right:8px;animation:pulse 1.5s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.info{padding:12px 16px;background:#fafafa;border-left:2px solid #000;font-size:13px;color:#444;margin-bottom:20px}
+.cap{font-family:'Courier New',monospace;font-size:12px;color:#666;text-align:center;margin-bottom:16px;word-break:break-all}
+.cap b{color:#000}
+.warn{color:#000;background:#eee;border-left-color:#000;font-weight:500}
+.rh{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #e0e0e0}
+.rh h2{font-size:16px;font-weight:600}
+.count{font-size:12px;color:#666}
+.item{border:1px solid #e0e0e0;border-radius:4px;padding:14px;margin-bottom:10px}
+.item:hover{border-color:#000}
+.name{font-weight:500;font-size:14px;word-break:break-all}
+.meta{font-size:12px;color:#666;margin:4px 0 10px}
+audio{width:100%;height:32px;margin-bottom:10px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn-small{flex:1;min-width:120px;padding:8px 12px;font-size:12px;border:1px solid #000;background:#fff;color:#000;border-radius:4px;cursor:pointer;font-weight:500}
+.btn-small:hover{background:#000;color:#fff}
+.btn-small.primary{background:#000;color:#fff}
+.btn-small.primary:hover{background:#fff;color:#000}
+.empty{text-align:center;padding:36px;color:#999;font-size:14px}
+footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
+@media(max-width:600px){.settings{grid-template-columns:1fr}.timer{font-size:44px}}
+</style>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>Audio Recorder</h1>
-            <p class="subtitle">Захват звука из вкладки браузера</p>
-        </header>
-        
-        <div class="panel">
-            <div class="info">
-                При выборе вкладки отметьте галочку <strong>«Поделиться звуком»</strong> (Share tab audio).
-            </div>
-            
-            <div class="timer" id="timer">00:00:00</div>
-            <canvas class="waveform" id="waveform"></canvas>
-            
-            <div class="settings">
-                <div class="setting-group">
-                    <label for="bitrate">Битрейт</label>
-                    <select id="bitrate">
-                        <option value="128">128 kbps</option>
-                        <option value="192">192 kbps</option>
-                        <option value="256">256 kbps</option>
-                        <option value="320" selected>320 kbps (максимум)</option>
-                    </select>
-                </div>
-                <div class="setting-group">
-                    <label for="format">Формат</label>
-                    <select id="format">
-                        <option value="mp3" selected>MP3 (LameJS)</option>
-                        <option value="webm">WebM (Opus)</option>
-                        <option value="mp4">MP4 (AAC)</option>
-                    </select>
-                </div>
-            </div>
-            
-            <div class="controls">
-                <button class="btn-start" id="startBtn">Начать запись</button>
-                <button class="btn-stop" id="stopBtn" disabled>Остановить</button>
-            </div>
-            
-            <div class="status" id="status">Готово к записи</div>
-        </div>
-        
-        <div class="panel">
-            <div class="recordings-header">
-                <h2>Записи</h2>
-                <span class="recordings-count" id="recordingsCount">0 файлов</span>
-            </div>
-            <div id="recordingsList">
-                <div class="empty">Пока ничего нет</div>
-            </div>
-        </div>
-        
-        <footer>
-            Работает в Chrome, Edge, Opera. Файлы сохраняются локально.
-        </footer>
+<div class="container">
+  <header>
+    <h1>Audio Recorder</h1>
+    <p class="subtitle">Захват звука вкладки</p>
+  </header>
+
+  <div class="panel">
+    <div class="info">
+      Выберите <b>вкладку</b> со звуком и отметьте <b>«Поделиться звуком»</b>.
+      Громкость в самом плеере (YouTube и т.п.) поставьте на 100%.
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <div class="timer" id="timer">00:00:00</div>
+    <canvas class="waveform" id="waveform"></canvas>
+    <div class="cap" id="cap">параметры захвата появятся после старта</div>
+
+    <div class="settings">
+      <div>
+        <label for="format">Формат</label>
+        <select id="format">
+          <option value="wav" selected>WAV — без потерь (эталон)</option>
+          <option value="mp3">MP3 — LAME, стерео</option>
+          <option value="webm">WebM — Opus, нативный</option>
+        </select>
+      </div>
+      <div>
+        <label for="bitrate">Битрейт (MP3 / WebM)</label>
+        <select id="bitrate">
+          <option value="128">128 kbps</option>
+          <option value="192">192 kbps</option>
+          <option value="256">256 kbps</option>
+          <option value="320" selected>320 kbps</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="btn-start" id="startBtn">Начать запись</button>
+      <button class="btn-stop" id="stopBtn" disabled>Остановить</button>
+    </div>
+    <div class="status" id="status">Готово к записи</div>
+  </div>
+
+  <div class="panel">
+    <div class="rh"><h2>Записи</h2><span class="count" id="count">0 файлов</span></div>
+    <div id="list"><div class="empty">Пока ничего нет</div></div>
+  </div>
+
+  <footer>Chrome / Edge / Opera. Всё считается локально, ничего не отправляется на сервер.</footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+let ac=null, srcNode=null, analyser=null, processor=null, sink=null;
+let stream=null, track=null, recorder=null, recChunks=[];
+let mode='wav', ch=2, sr=48000;
+let floatChunks=[], floatFrames=0;
+let mp3Parts=[];
+let raf=null, t0=0, tick=null, recs=[], busy=false;
+
+const canvas=$('waveform'), ctx=canvas.getContext('2d');
+function resize(){canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight}
+resize(); addEventListener('resize',resize);
+
+// Стильный эквалайзер
+function drawEqualizer(){
+  if(!analyser){
+    ctx.fillStyle='#fafafa';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    return;
+  }
+  
+  const bufferLength=analyser.frequencyBinCount;
+  const dataArray=new Uint8Array(bufferLength);
+  analyser.getByteFrequencyData(dataArray);
+  
+  ctx.fillStyle='#fafafa';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  
+  const barCount=64;
+  const barWidth=canvas.width/barCount;
+  const step=Math.floor(bufferLength/barCount);
+  
+  for(let i=0;i<barCount;i++){
+    let sum=0;
+    for(let j=0;j<step;j++){
+      sum+=dataArray[i*step+j];
+    }
+    const avg=sum/step;
+    const barHeight=(avg/255)*canvas.height*0.9;
     
-    <script>
-        let mediaRecorder = null;
-        let audioChunks = [];
-        let audioContext = null;
-        let analyser = null;
-        let animationId = null;
-        let startTime = null;
-        let timerInterval = null;
-        let recordings = [];
-        let mp3Encoder = null;
-        let mp3Data = [];
-        let scriptProcessor = null;
-        let currentFormat = 'webm';
-        
-        const canvas = document.getElementById('waveform');
-        const ctx = canvas.getContext('2d');
-        
-        function resizeCanvas() { 
-            canvas.width = canvas.offsetWidth; 
-            canvas.height = canvas.offsetHeight; 
-        }
-        resizeCanvas();
-        window.addEventListener('resize', resizeCanvas);
-        
-        function drawWaveform() {
-            if (!analyser) return;
-            const dataArray = new Uint8Array(analyser.frequencyBinCount);
-            analyser.getByteTimeDomainData(dataArray);
-            
-            ctx.fillStyle = '#fafafa';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            
-            ctx.strokeStyle = '#000';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            
-            const sliceWidth = canvas.width / dataArray.length;
-            let x = 0;
-            for (let i = 0; i < dataArray.length; i++) {
-                const v = dataArray[i] / 128.0;
-                const y = v * canvas.height / 2;
-                if (i === 0) ctx.moveTo(x, y); 
-                else ctx.lineTo(x, y);
-                x += sliceWidth;
-            }
-            ctx.stroke();
-            animationId = requestAnimationFrame(drawWaveform);
-        }
-        
-        function formatTime(seconds) {
-            const h = Math.floor(seconds / 3600);
-            const m = Math.floor((seconds % 3600) / 60);
-            const s = Math.floor(seconds % 60);
-            return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-        }
-        
-        async function startRecording() {
-            try {
-                const stream = await navigator.mediaDevices.getDisplayMedia({ 
-                    video: { frameRate: 1 }, 
-                    audio: true 
-                });
-                
-                const audioTracks = stream.getAudioTracks();
-                if (audioTracks.length === 0) {
-                    alert('Звук не захвачен. Отметьте галочку «Поделиться звуком» при выборе вкладки.');
-                    stream.getTracks().forEach(t => t.stop());
-                    return;
-                }
-                
-                stream.getVideoTracks().forEach(t => t.stop());
-                
-                audioContext = new AudioContext();
-                const source = audioContext.createMediaStreamSource(new MediaStream(audioTracks));
-                analyser = audioContext.createAnalyser();
-                analyser.fftSize = 2048;
-                source.connect(analyser);
-                
-                currentFormat = document.getElementById('format').value;
-                const bitrate = parseInt(document.getElementById('bitrate').value);
-                
-                if (currentFormat === 'mp3') {
-                    const sampleRate = audioContext.sampleRate;
-                    const channels = 2;
-                    mp3Encoder = new lamejs.Mp3Encoder(channels, sampleRate, bitrate);
-                    mp3Data = [];
-                    
-                    scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
-                    source.connect(scriptProcessor);
-                    scriptProcessor.connect(audioContext.destination);
-                    
-                    scriptProcessor.onaudioprocess = function(e) {
-                        const input = e.inputBuffer.getChannelData(0);
-                        const left = new Int16Array(input.length);
-                        const right = new Int16Array(input.length);
-                        
-                        for (let i = 0; i < input.length; i++) {
-                            const s = Math.max(-1, Math.min(1, input[i]));
-                            left[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-                            right[i] = left[i];
-                        }
-                        
-                        const mp3buf = mp3Encoder.encodeBuffer(left, right);
-                        if (mp3buf.length > 0) {
-                            mp3Data.push(mp3buf);
-                        }
-                    };
-                } else {
-                    const mimeType = currentFormat === 'webm' ? 'audio/webm' : 'audio/mp4';
-                    let options = { mimeType };
-                    if (MediaRecorder.isTypeSupported(mimeType)) {
-                        options.audioBitsPerSecond = bitrate * 1000;
-                    }
-                    
-                    mediaRecorder = new MediaRecorder(stream, options);
-                    audioChunks = [];
-                    
-                    mediaRecorder.ondataavailable = (e) => { 
-                        if (e.data.size > 0) audioChunks.push(e.data); 
-                    };
-                    
-                    mediaRecorder.onstop = () => saveRecording();
-                    mediaRecorder.start(1000);
-                }
-                
-                audioTracks[0].onended = () => { 
-                    if (currentFormat === 'mp3') {
-                        stopRecordingMP3();
-                    } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-                        stopRecording();
-                    }
-                };
-                
-                startTime = Date.now();
-                
-                document.getElementById('startBtn').disabled = true;
-                document.getElementById('stopBtn').disabled = false;
-                document.getElementById('status').className = 'status recording';
-                document.getElementById('status').innerHTML = '<span class="recording-dot"></span>Запись...';
-                
-                timerInterval = setInterval(() => { 
-                    document.getElementById('timer').textContent = formatTime((Date.now() - startTime) / 1000); 
-                }, 1000);
-                
-                drawWaveform();
-                
-            } catch (err) {
-                console.error(err);
-                if (err.name !== 'NotAllowedError') {
-                    alert('Ошибка: ' + err.message);
-                }
-            }
-        }
-        
-        function stopRecording() {
-            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-                mediaRecorder.stop();
-            }
-        }
-        
-        function stopRecordingMP3() {
-            if (scriptProcessor) {
-                scriptProcessor.disconnect();
-                scriptProcessor = null;
-            }
-            
-            const mp3buf = mp3Encoder.flush();
-            if (mp3buf.length > 0) {
-                mp3Data.push(mp3buf);
-            }
-            
-            saveRecording();
-        }
-        
-        async function saveRecording() {
-            clearInterval(timerInterval);
-            cancelAnimationFrame(animationId);
-            if (audioContext) audioContext.close();
-            
-            let blob, filename, ext;
-            
-            if (currentFormat === 'mp3') {
-                blob = new Blob(mp3Data, { type: 'audio/mp3' });
-                ext = 'mp3';
-            } else {
-                const mimeType = currentFormat === 'webm' ? 'audio/webm' : 'audio/mp4';
-                blob = new Blob(audioChunks, { type: mimeType });
-                ext = currentFormat === 'webm' ? 'webm' : 'm4a';
-            }
-            
-            filename = `recording_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.${ext}`;
-            const sizeMB = (blob.size / 1024 / 1024).toFixed(2);
-            const dateStr = new Date().toLocaleString('ru-RU');
-            
-            let saved = false;
-            if ('showSaveFilePicker' in window) {
-                try {
-                    const handle = await window.showSaveFilePicker({
-                        suggestedName: filename,
-                        types: [{
-                            description: 'Аудиофайл',
-                            accept: { [blob.type]: [`.${ext}`] }
-                        }]
-                    });
-                    const writable = await handle.createWritable();
-                    await writable.write(blob);
-                    await writable.close();
-                    saved = true;
-                } catch (err) {
-                    if (err.name === 'AbortError') {
-                        document.getElementById('startBtn').disabled = false;
-                        document.getElementById('stopBtn').disabled = true;
-                        document.getElementById('status').className = 'status';
-                        document.getElementById('status').textContent = 'Сохранение отменено';
-                        ctx.fillStyle = '#fafafa';
-                        ctx.fillRect(0, 0, canvas.width, canvas.height);
-                        return;
-                    }
-                }
-            }
-            
-            if (!saved) {
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }
-            
-            recordings.unshift({ filename, blob, ext, sizeMB, dateStr });
-            renderRecordings();
-            
-            document.getElementById('startBtn').disabled = false;
-            document.getElementById('stopBtn').disabled = true;
-            document.getElementById('status').className = 'status';
-            document.getElementById('status').textContent = 'Запись сохранена';
-            
-            ctx.fillStyle = '#fafafa';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-        }
-        
-        function renderRecordings() {
-            const list = document.getElementById('recordingsList');
-            const count = document.getElementById('recordingsCount');
-            count.textContent = `${recordings.length} ${pluralize(recordings.length, ['файл', 'файла', 'файлов'])}`;
-            
-            if (recordings.length === 0) {
-                list.innerHTML = '<div class="empty">Пока ничего нет</div>';
-                return;
-            }
-            
-            list.innerHTML = recordings.map((rec, index) => `
-                <div class="recording-item">
-                    <div class="recording-info">
-                        <div class="recording-name">${rec.filename}</div>
-                        <div class="recording-meta">${rec.dateStr} • ${rec.sizeMB} MB</div>
-                    </div>
-                    <div class="recording-actions">
-                        <button class="btn-small primary" onclick="saveAgain(${index})">Сохранить как...</button>
-                        <button class="btn-small" onclick="deleteRecording(${index})">Удалить</button>
-                    </div>
-                </div>
-            `).join('');
-        }
-        
-        function pluralize(n, forms) {
-            const abs = Math.abs(n) % 100;
-            const n1 = abs % 10;
-            if (abs > 10 && abs < 20) return forms[2];
-            if (n1 > 1 && n1 < 5) return forms[1];
-            if (n1 === 1) return forms[0];
-            return forms[2];
-        }
-        
-        async function saveAgain(index) {
-            const rec = recordings[index];
-            
-            if ('showSaveFilePicker' in window) {
-                try {
-                    const handle = await window.showSaveFilePicker({
-                        suggestedName: rec.filename,
-                        types: [{
-                            description: 'Аудиофайл',
-                            accept: { [rec.blob.type]: [`.${rec.ext}`] }
-                        }]
-                    });
-                    const writable = await handle.createWritable();
-                    await writable.write(rec.blob);
-                    await writable.close();
-                } catch (err) {
-                    if (err.name !== 'AbortError') {
-                        fallbackDownload(rec);
-                    }
-                }
-            } else {
-                fallbackDownload(rec);
-            }
-        }
-        
-        function fallbackDownload(rec) {
-            const url = URL.createObjectURL(rec.blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = rec.filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }
-        
-        function deleteRecording(index) {
-            if (!confirm('Удалить запись из списка?')) return;
-            recordings.splice(index, 1);
-            renderRecordings();
-        }
-        
-        document.getElementById('startBtn').onclick = startRecording;
-        document.getElementById('stopBtn').onclick = () => {
-            if (currentFormat === 'mp3') {
-                stopRecordingMP3();
-            } else {
-                stopRecording();
-            }
-        };
-    </script>
+    const x=i*barWidth;
+    const y=canvas.height-barHeight;
+    
+    const gradient=ctx.createLinearGradient(0,y,0,canvas.height);
+    gradient.addColorStop(0,'#000');
+    gradient.addColorStop(0.5,'#444');
+    gradient.addColorStop(1,'#888');
+    ctx.fillStyle=gradient;
+    
+    ctx.fillRect(x+1,y,barWidth-2,barHeight);
+  }
+  
+  raf=requestAnimationFrame(drawEqualizer);
+}
+
+const hms=s=>[3600,60,1].map((k,i)=>String(i?Math.floor(s/k)%60:Math.floor(s/k)).padStart(2,'0')).join(':');
+
+function onPCM(e){
+  const buffer=e.inputBuffer;
+  const chans=[];
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    chans.push(buffer.getChannelData(c));
+  }
+  
+  const n=chans[0].length;
+  const inter=new Float32Array(n*ch);
+  for(let k=0;k<ch;k++){
+    const f=chans[k];
+    for(let i=0;i<n;i++){
+      inter[i*ch+k]=f[i];
+    }
+  }
+  floatChunks.push(inter);
+  floatFrames+=n;
+}
+
+function wavBlob(){
+  const h=new ArrayBuffer(44), v=new DataView(h);
+  const w=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
+  const bytes=floatFrames*ch*2;
+  w(0,'RIFF'); v.setUint32(4,36+bytes,true); w(8,'WAVE');
+  w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true);
+  v.setUint16(22,ch,true); v.setUint32(24,sr,true);
+  v.setUint32(28,sr*ch*2,true); v.setUint16(32,ch*2,true); v.setUint16(34,16,true);
+  w(36,'data'); v.setUint32(40,bytes,true);
+  
+  const pcm=new Int16Array(floatFrames*ch);
+  let offset=0;
+  for(const chunk of floatChunks){
+    for(let i=0;i<chunk.length;i++){
+      let s=chunk[i]; s=s<-1?-1:s>1?1:s;
+      pcm[offset++]=s<0?s*0x8000:s*0x7FFF;
+    }
+  }
+  return new Blob([h,pcm.buffer],{type:'audio/wav'});
+}
+
+async function encodeMp3FromWebM(){
+  const kbps=parseInt($('bitrate').value);
+  
+  const webmBlob=new Blob(recChunks,{type:'audio/webm'});
+  const arrayBuffer=await webmBlob.arrayBuffer();
+  const audioBuffer=await ac.decodeAudioData(arrayBuffer);
+  
+  const mp3enc=new lamejs.Mp3Encoder(audioBuffer.numberOfChannels,audioBuffer.sampleRate,kbps);
+  mp3Parts=[];
+  
+  const frames=audioBuffer.length;
+  const chunkSize=1152;
+  
+  for(let i=0;i<frames;i+=chunkSize){
+    const len=Math.min(chunkSize,frames-i);
+    
+    if(audioBuffer.numberOfChannels===2){
+      const L=new Int16Array(len), R=new Int16Array(len);
+      const left=audioBuffer.getChannelData(0);
+      const right=audioBuffer.getChannelData(1);
+      for(let j=0;j<len;j++){
+        let s=left[i+j]; s=s<-1?-1:s>1?1:s;
+        L[j]=s<0?s*0x8000:s*0x7FFF;
+        s=right[i+j]; s=s<-1?-1:s>1?1:s;
+        R[j]=s<0?s*0x8000:s*0x7FFF;
+      }
+      const buf=mp3enc.encodeBuffer(L,R);
+      if(buf.length) mp3Parts.push(new Int8Array(buf));
+    } else {
+      const mono=new Int16Array(len);
+      const data=audioBuffer.getChannelData(0);
+      for(let j=0;j<len;j++){
+        let s=data[i+j]; s=s<-1?-1:s>1?1:s;
+        mono[j]=s<0?s*0x8000:s*0x7FFF;
+      }
+      const buf=mp3enc.encodeBuffer(mono);
+      if(buf.length) mp3Parts.push(new Int8Array(buf));
+    }
+    
+    if(i%100000===0){
+      const pct=Math.round(i/frames*100);
+      $('status').textContent=`Кодирование MP3... ${pct}%`;
+      await new Promise(r=>setTimeout(r,10));
+    }
+  }
+  
+  const final=mp3enc.flush();
+  if(final.length) mp3Parts.push(new Int8Array(final));
+  
+  return {sampleRate:audioBuffer.sampleRate,channels:audioBuffer.numberOfChannels};
+}
+
+async function start(){
+  if(busy) return;
+  try{
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video:{frameRate:1},
+      audio:{
+        channelCount:{ideal:2},
+        sampleRate:{ideal:48000},
+        echoCancellation:false,
+        noiseSuppression:false,
+        autoGainControl:false,
+        googEchoCancellation:false,
+        googAutoGainControl:false,
+        googNoiseSuppression:false,
+        googHighpassFilter:false,
+        googAudioMirroring:false,
+        restrictOwnAudio:false,
+        suppressLocalAudioPlayback:false
+      }
+    });
+
+    const ats=stream.getAudioTracks();
+    if(!ats.length){
+      alert('Звук не захвачен. Отметьте галочку «Поделиться звуком» при выборе вкладки.');
+      stream.getTracks().forEach(t=>t.stop()); return;
+    }
+    track=ats[0];
+    stream.getVideoTracks().forEach(t=>t.stop());
+
+    try{
+      await track.applyConstraints({
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:2
+      });
+    }catch(e){ console.warn('applyConstraints', e); }
+
+    mode=$('format').value;
+
+    ac=new AudioContext({latencyHint:'playback'});
+    sr=ac.sampleRate;
+    const ts=track.getSettings();
+    ch = ts.channelCount && ts.channelCount>=2 ? 2 : 2;
+
+    srcNode=ac.createMediaStreamSource(new MediaStream([track]));
+    analyser=ac.createAnalyser(); 
+    analyser.fftSize=256;
+    analyser.smoothingTimeConstant=0.8;
+    srcNode.connect(analyser);
+
+    sink=ac.createGain(); sink.gain.value=0; sink.connect(ac.destination);
+
+    floatChunks=[]; floatFrames=0; mp3Parts=[]; recChunks=[];
+
+    if(mode==='wav'){
+      processor=ac.createScriptProcessor(16384,2,2);
+      processor.onaudioprocess=onPCM;
+      srcNode.connect(processor);
+      processor.connect(sink);
+    } else {
+      const kbps=parseInt($('bitrate').value);
+      const mime=['audio/webm;codecs=opus','audio/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+      recorder=new MediaRecorder(new MediaStream([track]),{mimeType:mime,audioBitsPerSecond:kbps*1000});
+      recorder.ondataavailable=e=>{ 
+        if(e.data.size) recChunks.push(e.data);
+      };
+      recorder.start(100);
+    }
+
+    track.onended=()=>stop();
+
+    const flag=v=>v===undefined?'—':(v?'ВКЛ':'выкл');
+    const bad = ts.echoCancellation||ts.noiseSuppression||ts.autoGainControl;
+    $('cap').innerHTML = `трек: <b>${ts.sampleRate||'?'} Гц / ${ts.channelCount||'?'} кан.</b> · `+
+      `контекст: <b>${sr} Гц</b> · EC:${flag(ts.echoCancellation)} NS:${flag(ts.noiseSuppression)} AGC:${flag(ts.autoGainControl)}`+
+      ` · ${mode==='wav'?'ScriptProcessor':'MediaRecorder'}`;
+    $('cap').className = bad ? 'cap warn' : 'cap';
+
+    t0=Date.now();
+    $('startBtn').disabled=true; $('stopBtn').disabled=false;
+    $('format').disabled=$('bitrate').disabled=true;
+    $('status').className='status recording';
+    $('status').innerHTML='<span class="dot"></span>Запись...';
+    tick=setInterval(()=>{ $('timer').textContent=hms((Date.now()-t0)/1000); },250);
+    drawEqualizer();
+
+  }catch(err){
+    console.error(err);
+    if(err.name!=='NotAllowedError') alert('Ошибка: '+err.message);
+    cleanup();
+  }
+}
+
+async function stop(){
+  if(busy || !ac) return;
+  busy=true;
+  clearInterval(tick);
+  cancelAnimationFrame(raf);
+
+  if(recorder && recorder.state!=='inactive'){
+    await new Promise(res=>{ recorder.onstop=res; recorder.stop(); });
+  }
+
+  let blob,ext,info;
+  if(mode==='wav'){
+    $('status').className='status processing';
+    $('status').textContent='Формирование WAV...';
+    await new Promise(r=>setTimeout(r,50));
+    blob=wavBlob(); ext='wav';
+    info=`PCM 16 bit · ${sr} Гц · ${ch} кан.`;
+  } else if(mode==='mp3'){
+    $('status').className='status processing';
+    $('status').textContent='Декодирование...';
+    await new Promise(r=>setTimeout(r,50));
+    const {sampleRate,channels}=await encodeMp3FromWebM();
+    blob=new Blob(mp3Parts,{type:'audio/mpeg'}); ext='mp3';
+    info=`${$('bitrate').value} kbps · ${sampleRate} Гц · ${channels} кан.`;
+  } else {
+    blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'}); ext='webm';
+    info=`${$('bitrate').value} kbps · ${sr} Гц · ${ch} кан.`;
+  }
+
+  const dur=(Date.now()-t0)/1000;
+  cleanup();
+
+  const name=`rec_${new Date().toISOString().replace(/[:.]/g,'-').slice(0,19)}.${ext}`;
+  recs.unshift({
+    name, blob, ext, url:URL.createObjectURL(blob),
+    size:(blob.size/1048576).toFixed(2),
+    date:new Date().toLocaleString('ru-RU'),
+    dur:hms(dur),
+    info
+  });
+  render();
+
+  $('status').className='status';
+  $('status').textContent='Готово. Послушайте плеером ниже, затем «Сохранить как…»';
+  busy=false;
+}
+
+function cleanup(){
+  try{ processor && processor.disconnect(); }catch(e){}
+  try{ srcNode && srcNode.disconnect(); }catch(e){}
+  try{ sink && sink.disconnect(); }catch(e){}
+  processor=null; srcNode=null; sink=null; analyser=null;
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream=null; track=null; recorder=null;
+  if(ac && ac.state!=='closed') ac.close();
+  ac=null;
+  $('startBtn').disabled=false; $('stopBtn').disabled=true;
+  $('format').disabled=$('bitrate').disabled=false;
+  ctx.fillStyle='#fafafa'; ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+async function saveAs(i){
+  const r=recs[i];
+  if('showSaveFilePicker' in window){
+    try{
+      const h=await showSaveFilePicker({
+        suggestedName:r.name,
+        types:[{description:'Аудио',accept:{[r.blob.type||'application/octet-stream']:['.'+r.ext]}}]
+      });
+      const w=await h.createWritable(); await w.write(r.blob); await w.close();
+      $('status').textContent='Сохранено: '+r.name; return;
+    }catch(e){ if(e.name==='AbortError') return; console.warn(e); }
+  }
+  const a=document.createElement('a');
+  a.href=r.url; a.download=r.name; document.body.appendChild(a); a.click(); a.remove();
+}
+
+function del(i){
+  if(!confirm('Удалить запись из списка?')) return;
+  URL.revokeObjectURL(recs[i].url); recs.splice(i,1); render();
+}
+
+function plural(n,f){const a=n%100,b=n%10;return a>10&&a<20?f[2]:b>1&&b<5?f[1]:b===1?f[0]:f[2]}
+
+function render(){
+  $('count').textContent=`${recs.length} ${plural(recs.length,['файл','файла','файлов'])}`;
+  if(!recs.length){ $('list').innerHTML='<div class="empty">Пока ничего нет</div>'; return; }
+  $('list').innerHTML=recs.map((r,i)=>`
+    <div class="item">
+      <div class="name">${r.name}</div>
+      <div class="meta">${r.dur} · ${r.size} MB · ${r.info}</div>
+      <audio controls preload="metadata" src="${r.url}"></audio>
+      <div class="acts">
+        <button class="btn-small primary" onclick="saveAs(${i})">Сохранить как…</button>
+        <button class="btn-small" onclick="del(${i})">Удалить</button>
+      </div>
+    </div>`).join('');
+}
+
+$('startBtn').onclick=start;
+$('stopBtn').onclick=stop;
+addEventListener('beforeunload',e=>{ if(recs.length){ e.preventDefault(); e.returnValue=''; } });
+</script>
 </body>
 </html>
