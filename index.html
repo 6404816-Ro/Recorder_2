@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Audio Recorder + Transcribe</title>
+<title>Audio Recorder + AI</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fff;color:#000;padding:40px 20px;line-height:1.5}
@@ -78,16 +78,18 @@ footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
       <div>
         <label for="format">Формат</label>
         <select id="format">
-          <option value="wav" selected>WAV (лучше для расшифровки)</option>
-          <option value="webm">WebM (Opus)</option>
+          <option value="wav">WAV — без потерь</option>
+          <option value="mp3" selected>MP3 — LAME 320 kbps</option>
+          <option value="webm">WebM — Opus</option>
         </select>
       </div>
       <div>
-        <label for="bitrate">Битрейт</label>
+        <label for="bitrate">Битрейт (MP3/WebM)</label>
         <select id="bitrate">
           <option value="128">128 kbps</option>
-          <option value="192" selected>192 kbps</option>
-          <option value="320">320 kbps</option>
+          <option value="192">192 kbps</option>
+          <option value="256">256 kbps</option>
+          <option value="320" selected>320 kbps</option>
         </select>
       </div>
     </div>
@@ -116,6 +118,7 @@ footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
   <footer>Работает в Chrome/Edge. Расшифровка происходит локально через Whisper Small.</footer>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 <script type="module">
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.14.0';
 
@@ -123,11 +126,11 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 
 const $ = id => document.getElementById(id);
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 МБ
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
 let ac=null, srcNode=null, analyser=null, processor=null, sink=null;
 let stream=null, track=null, recorder=null, recChunks=[];
-let mode='wav', ch=2, sr=48000;
+let mode='mp3', ch=2, sr=48000;
 let floatChunks=[], floatFrames=0;
 let raf=null, t0=0, tick=null, recs=[], busy=false;
 let transcriber = null;
@@ -178,6 +181,59 @@ function wavBlob(){
   return new Blob([h,pcm.buffer],{type:'audio/wav'});
 }
 
+// Конвертация WebM → MP3 через LameJS
+async function encodeMp3FromWebM(){
+  const kbps=parseInt($('bitrate').value);
+  const webmBlob=new Blob(recChunks,{type:'audio/webm'});
+  const arrayBuffer=await webmBlob.arrayBuffer();
+  
+  // Декодируем WebM в AudioBuffer
+  const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const audioBuffer = await tempCtx.decodeAudioData(arrayBuffer.slice(0));
+  await tempCtx.close();
+  
+  const mp3enc = new lamejs.Mp3Encoder(audioBuffer.numberOfChannels, audioBuffer.sampleRate, kbps);
+  const mp3Parts = [];
+  const frames = audioBuffer.length;
+  const chunkSize = 1152;
+  
+  for(let i=0;i<frames;i+=chunkSize){
+    const len=Math.min(chunkSize,frames-i);
+    if(audioBuffer.numberOfChannels===2){
+      const L=new Int16Array(len), R=new Int16Array(len);
+      const left=audioBuffer.getChannelData(0);
+      const right=audioBuffer.getChannelData(1);
+      for(let j=0;j<len;j++){
+        let s=left[i+j]; s=s<-1?-1:s>1?1:s; L[j]=s<0?s*0x8000:s*0x7FFF;
+        s=right[i+j]; s=s<-1?-1:s>1?1:s; R[j]=s<0?s*0x8000:s*0x7FFF;
+      }
+      const buf=mp3enc.encodeBuffer(L,R);
+      if(buf.length) mp3Parts.push(new Int8Array(buf));
+    } else {
+      const mono=new Int16Array(len);
+      const data=audioBuffer.getChannelData(0);
+      for(let j=0;j<len;j++){
+        let s=data[i+j]; s=s<-1?-1:s>1?1:s; mono[j]=s<0?s*0x8000:s*0x7FFF;
+      }
+      const buf=mp3enc.encodeBuffer(mono);
+      if(buf.length) mp3Parts.push(new Int8Array(buf));
+    }
+    if(i%100000===0){
+      const pct=Math.round(i/frames*100);
+      $('status').textContent=`Кодирование MP3... ${pct}%`;
+      await new Promise(r=>setTimeout(r,10));
+    }
+  }
+  const final=mp3enc.flush();
+  if(final.length) mp3Parts.push(new Int8Array(final));
+  
+  return {
+    blob: new Blob(mp3Parts,{type:'audio/mpeg'}),
+    sampleRate: audioBuffer.sampleRate,
+    channels: audioBuffer.numberOfChannels
+  };
+}
+
 async function start(){
   if(busy) return;
   try{
@@ -196,6 +252,7 @@ async function start(){
       processor=ac.createScriptProcessor(16384,2,2); processor.onaudioprocess=onPCM;
       srcNode.connect(processor); processor.connect(sink);
     } else {
+      // MP3 и WebM — через MediaRecorder (стабильно, без артефактов)
       const kbps=parseInt($('bitrate').value);
       const mime=['audio/webm;codecs=opus','audio/webm'].find(m=>MediaRecorder.isTypeSupported(m));
       recorder=new MediaRecorder(new MediaStream([track]),{mimeType:mime,audioBitsPerSecond:kbps*1000});
@@ -219,9 +276,17 @@ async function stop(){
   let blob,ext,info;
   if(mode==='wav'){
     $('status').className='status processing'; $('status').textContent='Формирование WAV...';
-    await new Promise(r=>setTimeout(r,50)); blob=wavBlob(); ext='wav'; info=`PCM 16 bit · ${sr} Гц`;
+    await new Promise(r=>setTimeout(r,50));
+    blob=wavBlob(); ext='wav'; info=`PCM 16 bit · ${sr} Гц · ${ch} кан.`;
+  } else if(mode==='mp3'){
+    $('status').className='status processing'; $('status').textContent='Кодирование MP3...';
+    await new Promise(r=>setTimeout(r,50));
+    const result = await encodeMp3FromWebM();
+    blob=result.blob; ext='mp3';
+    info=`${$('bitrate').value} kbps · ${result.sampleRate} Гц · ${result.channels} кан.`;
   } else {
-    blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'}); ext='webm'; info=`WebM Opus`;
+    blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'}); ext='webm';
+    info=`${$('bitrate').value} kbps · ${sr} Гц · ${ch} кан.`;
   }
   const dur=(Date.now()-t0)/1000; cleanup();
   const name=`rec_${new Date().toISOString().replace(/[:.]/g,'-').slice(0,19)}.${ext}`;
@@ -260,16 +325,12 @@ function handleFile(file){
     alert(`❌ Файл слишком большой (${(file.size/1048576).toFixed(1)} МБ). Максимум: 100 МБ`);
     return;
   }
-  
   const ext = file.name.split('.').pop().toLowerCase();
   const blob = file;
-  const name = file.name;
-  const size = (blob.size/1048576).toFixed(2);
-  const date = new Date().toLocaleString('ru-RU');
-  
   recs.unshift({
-    name, blob, ext, url:URL.createObjectURL(blob),
-    size, date, dur:'—', info:`Загружено · ${ext.toUpperCase()}`, text:''
+    name: file.name, blob, ext, url:URL.createObjectURL(blob),
+    size: (blob.size/1048576).toFixed(2), date: new Date().toLocaleString('ru-RU'),
+    dur:'—', info:`Загружено · ${ext.toUpperCase()}`, text:''
   });
   render();
 }
@@ -279,17 +340,14 @@ async function transcribe(index){
   console.log('Начало расшифровки, индекс:', index);
   const r = recs[index];
   if(!r){ console.error('Запись не найдена'); return; }
-  
   const box = $(`text-${index}`);
   if(!box){ console.error('Элемент не найден'); return; }
-  
   box.classList.add('active');
   
   if(location.protocol === 'file:'){
     box.textContent = '❌ Ошибка: Расшифровка не работает при открытии файла напрямую (file://). Откройте сайт через http/https.';
     return;
   }
-  
   try {
     if (!transcriber) {
       box.textContent = '⏳ Загружаю модель Whisper Small (~500 МБ, при первом запуске)...';
@@ -303,7 +361,6 @@ async function transcribe(index){
       });
       box.textContent = '✅ Модель загружена. Анализирую аудио...';
     }
-    
     const arrayBuffer = await r.blob.arrayBuffer();
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000});
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
@@ -317,19 +374,14 @@ async function transcribe(index){
       audioData = audioBuffer.getChannelData(0);
     }
     await audioCtx.close();
-    
     box.textContent = '🎧 Расшифровка речи (это может занять время)...';
-    
     const result = await transcriber(audioData, {
-      language: 'russian',
-      task: 'transcribe',
-      chunk_length_s: 30,
-      stride_length_s: 5
+      language: 'russian', task: 'transcribe',
+      chunk_length_s: 30, stride_length_s: 5
     });
-    
     r.text = result.text || '(Речь не обнаружена)';
     box.textContent = r.text;
-    render(); // Перерисовываем, чтобы появилась кнопка "Скачать текст"
+    render();
     console.log('Расшифровка готова:', r.text);
   } catch (err) {
     console.error('Ошибка расшифровки:', err);
@@ -340,7 +392,6 @@ async function transcribe(index){
 function downloadText(index){
   const r = recs[index];
   if(!r.text){ alert('Сначала расшифруйте аудио'); return; }
-  
   const textBlob = new Blob([r.text], {type: 'text/plain;charset=utf-8'});
   const url = URL.createObjectURL(textBlob);
   const a = document.createElement('a');
