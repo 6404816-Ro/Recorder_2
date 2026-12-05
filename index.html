@@ -46,8 +46,9 @@ audio{width:100%;height:32px;margin-bottom:10px}
 .btn-small.primary{background:#000;color:#fff}
 .btn-small.primary:hover{background:#fff;color:#000}
 .empty{text-align:center;padding:36px;color:#999;font-size:14px}
-.transcribe-box{margin-top:12px;padding:12px;background:#f9f9f9;border:1px dashed #ccc;border-radius:4px;font-size:14px;line-height:1.6;white-space:pre-wrap;display:none;max-height:300px;overflow-y:auto}
+.transcribe-box{margin-top:12px;padding:12px;background:#f9f9f9;border:1px dashed #ccc;border-radius:4px;font-size:14px;line-height:1.6;white-space:pre-wrap;display:none;max-height:400px;overflow-y:auto}
 .transcribe-box.active{display:block}
+.model-info{font-size:11px;color:#999;margin-top:4px}
 footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
 </style>
 </head>
@@ -96,13 +97,12 @@ footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
     <div class="rh"><h2>Записи</h2><span class="count" id="count">0 файлов</span></div>
     <div id="list"><div class="empty">Пока ничего нет</div></div>
   </div>
-  <footer>Работает в Chrome/Edge. Расшифровка происходит локально через Whisper Tiny.</footer>
+  <footer>Работает в Chrome/Edge. Расшифровка происходит локально через Whisper.</footer>
 </div>
 
 <script type="module">
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.14.0';
 
-// Разрешаем загрузку моделей (нужно для работы в браузере)
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
@@ -113,7 +113,7 @@ let stream=null, track=null, recorder=null, recChunks=[];
 let mode='wav', ch=2, sr=48000;
 let floatChunks=[], floatFrames=0;
 let raf=null, t0=0, tick=null, recs=[], busy=false;
-let transcriber = null;
+let transcribers = {}; // Кэш моделей по имени
 
 const canvas=$('waveform'), ctx=canvas.getContext('2d');
 function resize(){canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight}
@@ -222,9 +222,9 @@ function cleanup(){
   ctx.fillStyle='#fafafa'; ctx.fillRect(0,0,canvas.width,canvas.height);
 }
 
-// === ФУНКЦИЯ РАСШИФРОВКИ ===
-async function transcribe(index){
-  console.log('Начало расшифровки, индекс:', index);
+// === ФУНКЦИЯ РАСШИФРОВКИ С ВЫБОРОМ МОДЕЛИ ===
+async function transcribe(index, modelName){
+  console.log('Начало расшифровки, индекс:', index, 'модель:', modelName);
   const r = recs[index];
   if(!r){ console.error('Запись не найдена'); return; }
   
@@ -232,18 +232,24 @@ async function transcribe(index){
   if(!box){ console.error('Элемент не найден'); return; }
   
   box.classList.add('active');
-  box.textContent = '⏳ Загрузка нейросети (при первом запуске скачается ~50 МБ, это может занять минуту)...';
   
-  // Проверяем протокол
   if(location.protocol === 'file:'){
-    box.textContent = '❌ Ошибка: Расшифровка не работает при открытии файла напрямую (file://). Откройте сайт через http/https (например, через GitHub Pages или localhost).';
+    box.textContent = '❌ Ошибка: Расшифровка не работает при открытии файла напрямую (file://). Откройте сайт через http/https.';
     return;
   }
   
+  const modelSizes = {
+    'Xenova/whisper-tiny': {size: '~50 МБ', speed: 'быстро', accuracy: 'низкая'},
+    'Xenova/whisper-base': {size: '~150 МБ', speed: 'средне', accuracy: 'средняя'},
+    'Xenova/whisper-small': {size: '~500 МБ', speed: 'медленно', accuracy: 'высокая'}
+  };
+  
+  const modelInfo = modelSizes[modelName] || {size: '?', speed: '?', accuracy: '?'};
+  
   try {
-    if (!transcriber) {
-      box.textContent = '⏳ Загружаю модель Whisper...';
-      transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
+    if (!transcribers[modelName]) {
+      box.textContent = `⏳ Загружаю модель ${modelName.split('/')[1]} (${modelInfo.size})...`;
+      transcribers[modelName] = await pipeline('automatic-speech-recognition', modelName, {
         quantized: true,
         progress_callback: (progress) => {
           if(progress.status === 'progress' && progress.progress){
@@ -255,8 +261,6 @@ async function transcribe(index){
     }
     
     const arrayBuffer = await r.blob.arrayBuffer();
-    
-    // Конвертируем в Float32Array для Whisper
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000});
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
     let audioData;
@@ -270,9 +274,9 @@ async function transcribe(index){
     }
     await audioCtx.close();
     
-    box.textContent = '🎧 Расшифровка речи...';
+    box.textContent = '🎧 Расшифровка речи (это может занять время)...';
     
-    const result = await transcriber(audioData, {
+    const result = await transcribers[modelName](audioData, {
       language: 'russian',
       task: 'transcribe',
       chunk_length_s: 30,
@@ -284,7 +288,7 @@ async function transcribe(index){
     console.log('Расшифровка готова:', r.text);
   } catch (err) {
     console.error('Ошибка расшифровки:', err);
-    box.textContent = '❌ Ошибка: ' + err.message + '\n\nОткройте консоль браузера (F12) для подробностей.';
+    box.textContent = '❌ Ошибка: ' + err.message;
   }
 }
 
@@ -309,7 +313,9 @@ function render(){
       <div class="meta">${r.dur} · ${r.size} MB · ${r.info}</div>
       <audio controls preload="metadata" src="${r.url}"></audio>
       <div class="acts">
-        <button class="btn-small primary" onclick="window.transcribe(${i})">📝 Расшифровать</button>
+        <button class="btn-small" onclick="window.transcribe(${i}, 'Xenova/whisper-tiny')">📝 Tiny (быстро)</button>
+        <button class="btn-small primary" onclick="window.transcribe(${i}, 'Xenova/whisper-base')">📝 Base (точно)</button>
+        <button class="btn-small" onclick="window.transcribe(${i}, 'Xenova/whisper-small')">📝 Small (очень точно)</button>
         <button class="btn-small" onclick="window.saveAs(${i})">💾 Скачать</button>
         <button class="btn-small" onclick="window.del(${i})">🗑 Удалить</button>
       </div>
@@ -317,7 +323,6 @@ function render(){
     </div>`).join('');
 }
 
-// Экспортируем функции в глобальную область для onclick
 window.transcribe = transcribe;
 window.saveAs = saveAs;
 window.del = del;
