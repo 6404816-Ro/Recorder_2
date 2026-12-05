@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Audio Recorder</title>
+<title>Audio Recorder + Transcribe</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fff;color:#000;padding:40px 20px;line-height:1.5}
@@ -19,7 +19,7 @@ label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1px;c
 select{width:100%;padding:10px 12px;border:1px solid #000;border-radius:4px;background:#fff;font-size:14px;cursor:pointer;font-family:inherit}
 .controls{display:flex;gap:12px;margin-bottom:16px}
 button{flex:1;padding:14px 20px;font-size:14px;border:1px solid #000;border-radius:4px;cursor:pointer;font-weight:500;transition:.15s;font-family:inherit}
-.btn-start{background:#ed4c4c;color:#fff}
+.btn-start{background:#000;color:#fff}
 .btn-start:hover:not(:disabled){background:#fff;color:#000}
 .btn-stop{background:#fff;color:#000}
 .btn-stop:hover:not(:disabled){background:#000;color:#fff}
@@ -32,7 +32,6 @@ button:disabled{opacity:.3;cursor:not-allowed}
 .info{padding:12px 16px;background:#fafafa;border-left:2px solid #000;font-size:13px;color:#444;margin-bottom:20px}
 .cap{font-family:'Courier New',monospace;font-size:12px;color:#666;text-align:center;margin-bottom:16px;word-break:break-all}
 .cap b{color:#000}
-.warn{color:#000;background:#eee;border-left-color:#000;font-weight:500}
 .rh{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #e0e0e0}
 .rh h2{font-size:16px;font-weight:600}
 .count{font-size:12px;color:#666}
@@ -42,28 +41,28 @@ button:disabled{opacity:.3;cursor:not-allowed}
 .meta{font-size:12px;color:#666;margin:4px 0 10px}
 audio{width:100%;height:32px;margin-bottom:10px}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
-.btn-small{flex:1;min-width:120px;padding:8px 12px;font-size:12px;border:1px solid #000;background:#fff;color:#000;border-radius:4px;cursor:pointer;font-weight:500}
+.btn-small{flex:1;min-width:100px;padding:8px 12px;font-size:12px;border:1px solid #000;background:#fff;color:#000;border-radius:4px;cursor:pointer;font-weight:500}
 .btn-small:hover{background:#000;color:#fff}
 .btn-small.primary{background:#000;color:#fff}
 .btn-small.primary:hover{background:#fff;color:#000}
 .empty{text-align:center;padding:36px;color:#999;font-size:14px}
+.transcribe-box{margin-top:12px;padding:12px;background:#f9f9f9;border:1px dashed #ccc;border-radius:4px;font-size:14px;line-height:1.6;white-space:pre-wrap;display:none;max-height:300px;overflow-y:auto}
+.transcribe-box.active{display:block}
 footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
-@media(max-width:600px){.settings{grid-template-columns:1fr}.timer{font-size:44px}}
 </style>
 </head>
 <body>
 <div class="container">
   <header>
-    <h1>Audio Recorder</h1>
-    <p class="subtitle">Захват звука вкладки</p>
+    <h1>Audio Recorder + AI</h1>
+    <p class="subtitle">Запись звука вкладки и локальная расшифровка речи</p>
   </header>
 
   <div class="panel">
     <div class="info">
       Выберите <b>вкладку</b> со звуком и отметьте <b>«Поделиться звуком»</b>.
-      Громкость в самом плеере (YouTube и т.п.) поставьте на 100%.
+      <br>⚠️ Расшифровка работает только при открытии сайта через <b>http/https</b> (GitHub Pages, localhost).
     </div>
-
     <div class="timer" id="timer">00:00:00</div>
     <canvas class="waveform" id="waveform"></canvas>
     <div class="cap" id="cap">параметры захвата появятся после старта</div>
@@ -72,18 +71,16 @@ footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
       <div>
         <label for="format">Формат</label>
         <select id="format">
-          <option value="wav" selected>WAV — без потерь (эталон)</option>
-          <option value="mp3">MP3 — LAME, стерео</option>
-          <option value="webm">WebM — Opus, нативный</option>
+          <option value="wav" selected>WAV (лучше для расшифровки)</option>
+          <option value="webm">WebM (Opus)</option>
         </select>
       </div>
       <div>
-        <label for="bitrate">Битрейт (MP3 / WebM)</label>
+        <label for="bitrate">Битрейт</label>
         <select id="bitrate">
           <option value="128">128 kbps</option>
-          <option value="192">192 kbps</option>
-          <option value="256">256 kbps</option>
-          <option value="320" selected>320 kbps</option>
+          <option value="192" selected>192 kbps</option>
+          <option value="320">320 kbps</option>
         </select>
       </div>
     </div>
@@ -99,86 +96,54 @@ footer{text-align:center;margin-top:32px;font-size:12px;color:#999}
     <div class="rh"><h2>Записи</h2><span class="count" id="count">0 файлов</span></div>
     <div id="list"><div class="empty">Пока ничего нет</div></div>
   </div>
-
-  <footer>Chrome / Edge / Opera. Всё считается локально, ничего не отправляется на сервер.</footer>
+  <footer>Работает в Chrome/Edge. Расшифровка происходит локально через Whisper Tiny.</footer>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
-<script>
+<script type="module">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.14.0';
+
+// Разрешаем загрузку моделей (нужно для работы в браузере)
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
 const $ = id => document.getElementById(id);
 
 let ac=null, srcNode=null, analyser=null, processor=null, sink=null;
 let stream=null, track=null, recorder=null, recChunks=[];
 let mode='wav', ch=2, sr=48000;
 let floatChunks=[], floatFrames=0;
-let mp3Parts=[];
 let raf=null, t0=0, tick=null, recs=[], busy=false;
+let transcriber = null;
 
 const canvas=$('waveform'), ctx=canvas.getContext('2d');
 function resize(){canvas.width=canvas.offsetWidth;canvas.height=canvas.offsetHeight}
 resize(); addEventListener('resize',resize);
 
-// Стильный эквалайзер
 function drawEqualizer(){
-  if(!analyser){
-    ctx.fillStyle='#fafafa';
-    ctx.fillRect(0,0,canvas.width,canvas.height);
-    return;
-  }
-  
+  if(!analyser){ctx.fillStyle='#fafafa';ctx.fillRect(0,0,canvas.width,canvas.height);return;}
   const bufferLength=analyser.frequencyBinCount;
   const dataArray=new Uint8Array(bufferLength);
   analyser.getByteFrequencyData(dataArray);
-  
-  ctx.fillStyle='#fafafa';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-  
-  const barCount=64;
-  const barWidth=canvas.width/barCount;
-  const step=Math.floor(bufferLength/barCount);
-  
+  ctx.fillStyle='#fafafa';ctx.fillRect(0,0,canvas.width,canvas.height);
+  const barCount=64, barWidth=canvas.width/barCount, step=Math.floor(bufferLength/barCount);
   for(let i=0;i<barCount;i++){
-    let sum=0;
-    for(let j=0;j<step;j++){
-      sum+=dataArray[i*step+j];
-    }
-    const avg=sum/step;
-    const barHeight=(avg/255)*canvas.height*0.9;
-    
-    const x=i*barWidth;
-    const y=canvas.height-barHeight;
-    
-    const gradient=ctx.createLinearGradient(0,y,0,canvas.height);
-    gradient.addColorStop(0,'#000');
-    gradient.addColorStop(0.5,'#444');
-    gradient.addColorStop(1,'#888');
+    let sum=0; for(let j=0;j<step;j++) sum+=dataArray[i*step+j];
+    const avg=sum/step, barHeight=(avg/255)*canvas.height*0.9;
+    const gradient=ctx.createLinearGradient(0,canvas.height-barHeight,0,canvas.height);
+    gradient.addColorStop(0,'#000'); gradient.addColorStop(1,'#888');
     ctx.fillStyle=gradient;
-    
-    ctx.fillRect(x+1,y,barWidth-2,barHeight);
+    ctx.fillRect(i*barWidth+1, canvas.height-barHeight, barWidth-2, barHeight);
   }
-  
   raf=requestAnimationFrame(drawEqualizer);
 }
-
 const hms=s=>[3600,60,1].map((k,i)=>String(i?Math.floor(s/k)%60:Math.floor(s/k)).padStart(2,'0')).join(':');
 
 function onPCM(e){
-  const buffer=e.inputBuffer;
-  const chans=[];
-  for(let c=0;c<buffer.numberOfChannels;c++){
-    chans.push(buffer.getChannelData(c));
-  }
-  
-  const n=chans[0].length;
-  const inter=new Float32Array(n*ch);
-  for(let k=0;k<ch;k++){
-    const f=chans[k];
-    for(let i=0;i<n;i++){
-      inter[i*ch+k]=f[i];
-    }
-  }
-  floatChunks.push(inter);
-  floatFrames+=n;
+  const buffer=e.inputBuffer, chans=[];
+  for(let c=0;c<buffer.numberOfChannels;c++) chans.push(buffer.getChannelData(c));
+  const n=chans[0].length, inter=new Float32Array(n*ch);
+  for(let k=0;k<ch;k++) for(let i=0;i<n;i++) inter[i*ch+k]=chans[k][i];
+  floatChunks.push(inter); floatFrames+=n;
 }
 
 function wavBlob(){
@@ -187,243 +152,149 @@ function wavBlob(){
   const bytes=floatFrames*ch*2;
   w(0,'RIFF'); v.setUint32(4,36+bytes,true); w(8,'WAVE');
   w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true);
-  v.setUint16(22,ch,true); v.setUint32(24,sr,true);
-  v.setUint32(28,sr*ch*2,true); v.setUint16(32,ch*2,true); v.setUint16(34,16,true);
-  w(36,'data'); v.setUint32(40,bytes,true);
-  
-  const pcm=new Int16Array(floatFrames*ch);
-  let offset=0;
-  for(const chunk of floatChunks){
-    for(let i=0;i<chunk.length;i++){
-      let s=chunk[i]; s=s<-1?-1:s>1?1:s;
-      pcm[offset++]=s<0?s*0x8000:s*0x7FFF;
-    }
+  v.setUint16(22,ch,true); v.setUint32(24,sr,true); v.setUint32(28,sr*ch*2,true);
+  v.setUint16(32,ch*2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,bytes,true);
+  const pcm=new Int16Array(floatFrames*ch); let offset=0;
+  for(const chunk of floatChunks) for(let i=0;i<chunk.length;i++){
+    let s=chunk[i]; s=s<-1?-1:s>1?1:s; pcm[offset++]=s<0?s*0x8000:s*0x7FFF;
   }
   return new Blob([h,pcm.buffer],{type:'audio/wav'});
-}
-
-async function encodeMp3FromWebM(){
-  const kbps=parseInt($('bitrate').value);
-  
-  const webmBlob=new Blob(recChunks,{type:'audio/webm'});
-  const arrayBuffer=await webmBlob.arrayBuffer();
-  const audioBuffer=await ac.decodeAudioData(arrayBuffer);
-  
-  const mp3enc=new lamejs.Mp3Encoder(audioBuffer.numberOfChannels,audioBuffer.sampleRate,kbps);
-  mp3Parts=[];
-  
-  const frames=audioBuffer.length;
-  const chunkSize=1152;
-  
-  for(let i=0;i<frames;i+=chunkSize){
-    const len=Math.min(chunkSize,frames-i);
-    
-    if(audioBuffer.numberOfChannels===2){
-      const L=new Int16Array(len), R=new Int16Array(len);
-      const left=audioBuffer.getChannelData(0);
-      const right=audioBuffer.getChannelData(1);
-      for(let j=0;j<len;j++){
-        let s=left[i+j]; s=s<-1?-1:s>1?1:s;
-        L[j]=s<0?s*0x8000:s*0x7FFF;
-        s=right[i+j]; s=s<-1?-1:s>1?1:s;
-        R[j]=s<0?s*0x8000:s*0x7FFF;
-      }
-      const buf=mp3enc.encodeBuffer(L,R);
-      if(buf.length) mp3Parts.push(new Int8Array(buf));
-    } else {
-      const mono=new Int16Array(len);
-      const data=audioBuffer.getChannelData(0);
-      for(let j=0;j<len;j++){
-        let s=data[i+j]; s=s<-1?-1:s>1?1:s;
-        mono[j]=s<0?s*0x8000:s*0x7FFF;
-      }
-      const buf=mp3enc.encodeBuffer(mono);
-      if(buf.length) mp3Parts.push(new Int8Array(buf));
-    }
-    
-    if(i%100000===0){
-      const pct=Math.round(i/frames*100);
-      $('status').textContent=`Кодирование MP3... ${pct}%`;
-      await new Promise(r=>setTimeout(r,10));
-    }
-  }
-  
-  const final=mp3enc.flush();
-  if(final.length) mp3Parts.push(new Int8Array(final));
-  
-  return {sampleRate:audioBuffer.sampleRate,channels:audioBuffer.numberOfChannels};
 }
 
 async function start(){
   if(busy) return;
   try{
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video:{frameRate:1},
-      audio:{
-        channelCount:{ideal:2},
-        sampleRate:{ideal:48000},
-        echoCancellation:false,
-        noiseSuppression:false,
-        autoGainControl:false,
-        googEchoCancellation:false,
-        googAutoGainControl:false,
-        googNoiseSuppression:false,
-        googHighpassFilter:false,
-        googAudioMirroring:false,
-        restrictOwnAudio:false,
-        suppressLocalAudioPlayback:false
-      }
-    });
-
+    stream = await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1}, audio:{channelCount:{ideal:2}, sampleRate:{ideal:48000}, echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
     const ats=stream.getAudioTracks();
-    if(!ats.length){
-      alert('Звук не захвачен. Отметьте галочку «Поделиться звуком» при выборе вкладки.');
-      stream.getTracks().forEach(t=>t.stop()); return;
-    }
-    track=ats[0];
-    stream.getVideoTracks().forEach(t=>t.stop());
-
-    try{
-      await track.applyConstraints({
-        echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:2
-      });
-    }catch(e){ console.warn('applyConstraints', e); }
-
-    mode=$('format').value;
-
-    ac=new AudioContext({latencyHint:'playback'});
-    sr=ac.sampleRate;
-    const ts=track.getSettings();
-    ch = ts.channelCount && ts.channelCount>=2 ? 2 : 2;
-
+    if(!ats.length){alert('Звук не захвачен. Отметьте «Поделиться звуком»'); stream.getTracks().forEach(t=>t.stop()); return;}
+    track=ats[0]; stream.getVideoTracks().forEach(t=>t.stop());
+    mode=$('format').value; ac=new AudioContext({latencyHint:'playback'}); sr=ac.sampleRate;
+    const ts=track.getSettings(); ch = ts.channelCount && ts.channelCount>=2 ? 2 : 2;
     srcNode=ac.createMediaStreamSource(new MediaStream([track]));
-    analyser=ac.createAnalyser(); 
-    analyser.fftSize=256;
-    analyser.smoothingTimeConstant=0.8;
-    srcNode.connect(analyser);
-
-    sink=ac.createGain(); sink.gain.value=0; sink.connect(ac.destination);
-
-    floatChunks=[]; floatFrames=0; mp3Parts=[]; recChunks=[];
+    analyser=ac.createAnalyser(); analyser.fftSize=256; analyser.smoothingTimeConstant=0.8;
+    srcNode.connect(analyser); sink=ac.createGain(); sink.gain.value=0; sink.connect(ac.destination);
+    floatChunks=[]; floatFrames=0; recChunks=[];
 
     if(mode==='wav'){
-      processor=ac.createScriptProcessor(16384,2,2);
-      processor.onaudioprocess=onPCM;
-      srcNode.connect(processor);
-      processor.connect(sink);
+      processor=ac.createScriptProcessor(16384,2,2); processor.onaudioprocess=onPCM;
+      srcNode.connect(processor); processor.connect(sink);
     } else {
       const kbps=parseInt($('bitrate').value);
       const mime=['audio/webm;codecs=opus','audio/webm'].find(m=>MediaRecorder.isTypeSupported(m));
       recorder=new MediaRecorder(new MediaStream([track]),{mimeType:mime,audioBitsPerSecond:kbps*1000});
-      recorder.ondataavailable=e=>{ 
-        if(e.data.size) recChunks.push(e.data);
-      };
+      recorder.ondataavailable=e=>{ if(e.data.size) recChunks.push(e.data); };
       recorder.start(100);
     }
-
     track.onended=()=>stop();
-
-    const flag=v=>v===undefined?'—':(v?'ВКЛ':'выкл');
-    const bad = ts.echoCancellation||ts.noiseSuppression||ts.autoGainControl;
-    $('cap').innerHTML = `трек: <b>${ts.sampleRate||'?'} Гц / ${ts.channelCount||'?'} кан.</b> · `+
-      `контекст: <b>${sr} Гц</b> · EC:${flag(ts.echoCancellation)} NS:${flag(ts.noiseSuppression)} AGC:${flag(ts.autoGainControl)}`+
-      ` · ${mode==='wav'?'ScriptProcessor':'MediaRecorder'}`;
-    $('cap').className = bad ? 'cap warn' : 'cap';
-
-    t0=Date.now();
-    $('startBtn').disabled=true; $('stopBtn').disabled=false;
+    $('cap').innerHTML = `трек: <b>${ts.sampleRate||'?'} Гц / ${ts.channelCount||'?'} кан.</b> · ${mode==='wav'?'ScriptProcessor':'MediaRecorder'}`;
+    t0=Date.now(); $('startBtn').disabled=true; $('stopBtn').disabled=false;
     $('format').disabled=$('bitrate').disabled=true;
-    $('status').className='status recording';
-    $('status').innerHTML='<span class="dot"></span>Запись...';
+    $('status').className='status recording'; $('status').innerHTML='<span class="dot"></span>Запись...';
     tick=setInterval(()=>{ $('timer').textContent=hms((Date.now()-t0)/1000); },250);
     drawEqualizer();
-
-  }catch(err){
-    console.error(err);
-    if(err.name!=='NotAllowedError') alert('Ошибка: '+err.message);
-    cleanup();
-  }
+  }catch(err){ console.error(err); if(err.name!=='NotAllowedError') alert('Ошибка: '+err.message); cleanup(); }
 }
 
 async function stop(){
-  if(busy || !ac) return;
-  busy=true;
-  clearInterval(tick);
-  cancelAnimationFrame(raf);
-
-  if(recorder && recorder.state!=='inactive'){
-    await new Promise(res=>{ recorder.onstop=res; recorder.stop(); });
-  }
-
+  if(busy || !ac) return; busy=true; clearInterval(tick); cancelAnimationFrame(raf);
+  if(recorder && recorder.state!=='inactive') await new Promise(res=>{ recorder.onstop=res; recorder.stop(); });
+  
   let blob,ext,info;
   if(mode==='wav'){
-    $('status').className='status processing';
-    $('status').textContent='Формирование WAV...';
-    await new Promise(r=>setTimeout(r,50));
-    blob=wavBlob(); ext='wav';
-    info=`PCM 16 bit · ${sr} Гц · ${ch} кан.`;
-  } else if(mode==='mp3'){
-    $('status').className='status processing';
-    $('status').textContent='Декодирование...';
-    await new Promise(r=>setTimeout(r,50));
-    const {sampleRate,channels}=await encodeMp3FromWebM();
-    blob=new Blob(mp3Parts,{type:'audio/mpeg'}); ext='mp3';
-    info=`${$('bitrate').value} kbps · ${sampleRate} Гц · ${channels} кан.`;
+    $('status').className='status processing'; $('status').textContent='Формирование WAV...';
+    await new Promise(r=>setTimeout(r,50)); blob=wavBlob(); ext='wav'; info=`PCM 16 bit · ${sr} Гц`;
   } else {
-    blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'}); ext='webm';
-    info=`${$('bitrate').value} kbps · ${sr} Гц · ${ch} кан.`;
+    blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'}); ext='webm'; info=`WebM Opus`;
   }
-
-  const dur=(Date.now()-t0)/1000;
-  cleanup();
-
+  const dur=(Date.now()-t0)/1000; cleanup();
   const name=`rec_${new Date().toISOString().replace(/[:.]/g,'-').slice(0,19)}.${ext}`;
-  recs.unshift({
-    name, blob, ext, url:URL.createObjectURL(blob),
-    size:(blob.size/1048576).toFixed(2),
-    date:new Date().toLocaleString('ru-RU'),
-    dur:hms(dur),
-    info
-  });
+  recs.unshift({name, blob, ext, url:URL.createObjectURL(blob), size:(blob.size/1048576).toFixed(2), date:new Date().toLocaleString('ru-RU'), dur:hms(dur), info, text:''});
   render();
-
-  $('status').className='status';
-  $('status').textContent='Готово. Послушайте плеером ниже, затем «Сохранить как…»';
-  busy=false;
+  $('status').className='status'; $('status').textContent='Готово. Можно расшифровать или сохранить.'; busy=false;
 }
 
 function cleanup(){
-  try{ processor && processor.disconnect(); }catch(e){}
-  try{ srcNode && srcNode.disconnect(); }catch(e){}
-  try{ sink && sink.disconnect(); }catch(e){}
+  try{ processor && processor.disconnect(); srcNode && srcNode.disconnect(); sink && sink.disconnect(); }catch(e){}
   processor=null; srcNode=null; sink=null; analyser=null;
-  if(stream) stream.getTracks().forEach(t=>t.stop());
-  stream=null; track=null; recorder=null;
-  if(ac && ac.state!=='closed') ac.close();
-  ac=null;
-  $('startBtn').disabled=false; $('stopBtn').disabled=true;
-  $('format').disabled=$('bitrate').disabled=false;
+  if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; track=null; recorder=null;
+  if(ac && ac.state!=='closed') ac.close(); ac=null;
+  $('startBtn').disabled=false; $('stopBtn').disabled=true; $('format').disabled=$('bitrate').disabled=false;
   ctx.fillStyle='#fafafa'; ctx.fillRect(0,0,canvas.width,canvas.height);
 }
 
-async function saveAs(i){
-  const r=recs[i];
-  if('showSaveFilePicker' in window){
-    try{
-      const h=await showSaveFilePicker({
-        suggestedName:r.name,
-        types:[{description:'Аудио',accept:{[r.blob.type||'application/octet-stream']:['.'+r.ext]}}]
-      });
-      const w=await h.createWritable(); await w.write(r.blob); await w.close();
-      $('status').textContent='Сохранено: '+r.name; return;
-    }catch(e){ if(e.name==='AbortError') return; console.warn(e); }
+// === ФУНКЦИЯ РАСШИФРОВКИ ===
+async function transcribe(index){
+  console.log('Начало расшифровки, индекс:', index);
+  const r = recs[index];
+  if(!r){ console.error('Запись не найдена'); return; }
+  
+  const box = $(`text-${index}`);
+  if(!box){ console.error('Элемент не найден'); return; }
+  
+  box.classList.add('active');
+  box.textContent = '⏳ Загрузка нейросети (при первом запуске скачается ~50 МБ, это может занять минуту)...';
+  
+  // Проверяем протокол
+  if(location.protocol === 'file:'){
+    box.textContent = '❌ Ошибка: Расшифровка не работает при открытии файла напрямую (file://). Откройте сайт через http/https (например, через GitHub Pages или localhost).';
+    return;
   }
-  const a=document.createElement('a');
-  a.href=r.url; a.download=r.name; document.body.appendChild(a); a.click(); a.remove();
+  
+  try {
+    if (!transcriber) {
+      box.textContent = '⏳ Загружаю модель Whisper...';
+      transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
+        quantized: true,
+        progress_callback: (progress) => {
+          if(progress.status === 'progress' && progress.progress){
+            box.textContent = `⏳ Загрузка модели: ${Math.round(progress.progress)}%`;
+          }
+        }
+      });
+      box.textContent = '✅ Модель загружена. Анализирую аудио...';
+    }
+    
+    const arrayBuffer = await r.blob.arrayBuffer();
+    
+    // Конвертируем в Float32Array для Whisper
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000});
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+    let audioData;
+    if(audioBuffer.numberOfChannels > 1){
+      const ch0 = audioBuffer.getChannelData(0);
+      const ch1 = audioBuffer.getChannelData(1);
+      audioData = new Float32Array(ch0.length);
+      for(let i=0;i<ch0.length;i++) audioData[i] = (ch0[i] + ch1[i]) / 2;
+    } else {
+      audioData = audioBuffer.getChannelData(0);
+    }
+    await audioCtx.close();
+    
+    box.textContent = '🎧 Расшифровка речи...';
+    
+    const result = await transcriber(audioData, {
+      language: 'russian',
+      task: 'transcribe',
+      chunk_length_s: 30,
+      stride_length_s: 5
+    });
+    
+    r.text = result.text || '(Речь не обнаружена)';
+    box.textContent = r.text;
+    console.log('Расшифровка готова:', r.text);
+  } catch (err) {
+    console.error('Ошибка расшифровки:', err);
+    box.textContent = '❌ Ошибка: ' + err.message + '\n\nОткройте консоль браузера (F12) для подробностей.';
+  }
+}
+
+function saveAs(i){
+  const r=recs[i];
+  const a=document.createElement('a'); a.href=r.url; a.download=r.name; document.body.appendChild(a); a.click(); a.remove();
 }
 
 function del(i){
-  if(!confirm('Удалить запись из списка?')) return;
+  if(!confirm('Удалить?')) return;
   URL.revokeObjectURL(recs[i].url); recs.splice(i,1); render();
 }
 
@@ -438,15 +309,21 @@ function render(){
       <div class="meta">${r.dur} · ${r.size} MB · ${r.info}</div>
       <audio controls preload="metadata" src="${r.url}"></audio>
       <div class="acts">
-        <button class="btn-small primary" onclick="saveAs(${i})">Сохранить как…</button>
-        <button class="btn-small" onclick="del(${i})">Удалить</button>
+        <button class="btn-small primary" onclick="window.transcribe(${i})">📝 Расшифровать</button>
+        <button class="btn-small" onclick="window.saveAs(${i})">💾 Скачать</button>
+        <button class="btn-small" onclick="window.del(${i})">🗑 Удалить</button>
       </div>
+      <div class="transcribe-box" id="text-${i}">${r.text || ''}</div>
     </div>`).join('');
 }
 
-$('startBtn').onclick=start;
-$('stopBtn').onclick=stop;
-addEventListener('beforeunload',e=>{ if(recs.length){ e.preventDefault(); e.returnValue=''; } });
+// Экспортируем функции в глобальную область для onclick
+window.transcribe = transcribe;
+window.saveAs = saveAs;
+window.del = del;
+
+$('startBtn').addEventListener('click', start);
+$('stopBtn').addEventListener('click', stop);
 </script>
 </body>
 </html>
